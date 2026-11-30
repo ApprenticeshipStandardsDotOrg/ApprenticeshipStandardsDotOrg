@@ -93,7 +93,7 @@ class ApplyReviewedAIRepairs
       standard.touch
     end
     parsed["reviewedCorrections"] = Array(parsed["reviewedCorrections"]) + [{"kind" => kind, "sourceChecksum" => repair["blob_checksum"],
-      "evidence" => evidence, "rawResponseSha256" => Digest::SHA256.hexdigest(raw.to_s)}]
+                                                                             "evidence" => evidence, "rawResponseSha256" => Digest::SHA256.hexdigest(raw.to_s)}]
     attempt.update!(parsed_response: parsed)
     raise "Raw provider response changed" unless attempt.response == raw
 
