@@ -39,7 +39,7 @@ class OJTTypeEvidence
         quote = Regexp.last_match[0]
         evidence << entry(match.first, quote, index + 1, "explicit_statement")
       end
-      normalized.scan(/The term of (?:the occupation|apprenticeship) is based on the apprentice[’']s demonstration of (?:the mastery of )?competencies[^.]*\./i) do
+      normalized.scan(/The term of (?:the occupation|apprenticeship) is based on the apprentice[’']s demonstration of (?:(?:the )?mastery of )?(?:(?:all|the) )?competencies[^.]*\./i) do
         quote = Regexp.last_match[0]
         # A second, mandatory OJL time requirement could make this hybrid.
         next if quote.match?(/\b(?:OJL|OJT|on.the.job)\b/i)

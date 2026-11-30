@@ -40,6 +40,33 @@ RSpec.describe OccupationStandardSampleSetScoreReport do
     expect(row["total_percentage"]).to eq "100.0"
   end
 
+  it "keeps raw title scoring separate from normalized occupation pairing" do
+    baseline.update!(title: "Industrial Maintenance Mechanic (0308V1) Time-Based")
+    convert
+
+    expect(MatchAIOccupation.normalize_title(baseline.title)).to eq MatchAIOccupation.normalize_title(actual.title)
+    expect(report_row(baseline)["title"]).to eq "0"
+    expect(report_row(baseline)["source_document"]).to eq "1"
+  end
+
+  it "scores matching RAPIDS numeric codes with optional letter suffixes" do
+    convert
+    [["0308", "0308CB"], ["0308R", "0308cb"], ["0308CB", "308"], ["SYMBOL", "symbol"]].each do |expected, generated|
+      baseline.update!(rapids_code: expected)
+      actual.update!(rapids_code: generated)
+      expect(report_row(baseline)["rapids_code"]).to eq("1"), "#{expected} versus #{generated}"
+    end
+  end
+
+  it "rejects different RAPIDS numbers, nonletter suffixes and missing codes" do
+    convert
+    [["0308", "0309CB"], ["0308", "0308V1"], ["0308", "0308-12"], ["0308", "0308 CB"], [nil, nil], ["0308", nil]].each do |expected, generated|
+      baseline.update!(rapids_code: expected)
+      actual.update!(rapids_code: generated)
+      expect(report_row(baseline)["rapids_code"]).to eq("0"), "#{expected.inspect} versus #{generated.inspect}"
+    end
+  end
+
   it "distinguishes missing content from present but differing content" do
     create(:work_process, occupation_standard: baseline, title: "Maintain pumps", description: nil)
     create(:related_instruction, occupation_standard: baseline, title: "Safety procedures", description: nil)

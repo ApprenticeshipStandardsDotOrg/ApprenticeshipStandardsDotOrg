@@ -1,4 +1,10 @@
 class PdfReaderJob < ApplicationJob
+  include Sidekiq::Job::Options
+
+  MAX_RETRIES = Integer(ENV.fetch("AI_CONVERSION_MAX_RETRIES", "2"))
+  raise ArgumentError, "AI_CONVERSION_MAX_RETRIES must be nonnegative" if MAX_RETRIES.negative?
+
+  sidekiq_options retry: MAX_RETRIES
   queue_as :ai_conversion
 
   def perform(import_id:, open_ai_prompt: OpenAIPrompt.default, force: false)

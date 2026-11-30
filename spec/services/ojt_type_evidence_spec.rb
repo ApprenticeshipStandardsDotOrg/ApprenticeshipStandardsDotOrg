@@ -39,6 +39,18 @@ RSpec.describe OJTTypeEvidence do
     expect(result.evidence.map { |e| e[:page] }).to eq [1, 2]
   end
 
+  it "recognizes mastery of all competencies in an explicit completion requirement" do
+    text = "The term of apprenticeship is based on the apprentice’s demonstration of mastery of all competencies as specified in these Standards, supplemented by the required hours of related instruction."
+
+    result = audit(text)
+
+    expect(result.ojt_type).to eq "competency"
+    expect(result.evidence.first).to include(kind: "completion_requirement", quote: text)
+    expect(audit(text.sub("all competencies", "the competencies")).ojt_type).to eq "competency"
+    expect(audit(text.sub("related instruction", "OJL")).ojt_type).to be_nil
+    expect(audit(text, single: false).ojt_type).to be_nil
+  end
+
   it "does not infer an approach from a code suffix, hours, or tasks" do
     expect(audit("RAPIDS 2031CB\n2,000 hours\nCompetencies: Inspect equipment").ojt_type).to be_nil
   end

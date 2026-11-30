@@ -1,6 +1,14 @@
 require "rails_helper"
 
 RSpec.describe PdfReaderJob do
+  it "bounds the actual Sidekiq wrapper payload to two automatic retries" do
+    item = Sidekiq::Client.new.normalize_item("class" => Sidekiq::ActiveJob::Wrapper,
+      "wrapped" => described_class, "queue" => "ai_conversion", "args" => [])
+
+    expect(item["retry"]).to eq 2
+    expect(Sidekiq.default_job_options["retry"]).to be true
+  end
+
   it "enqueues PDF conversions on the dedicated AI queue" do
     expect { described_class.perform_later(import_id: "pdf-id", force: true) }
       .to have_enqueued_job(described_class).with(import_id: "pdf-id", force: true).on_queue("ai_conversion")

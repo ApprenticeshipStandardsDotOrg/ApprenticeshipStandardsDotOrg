@@ -8,6 +8,39 @@ RSpec.describe "occupation_standards rake tasks" do
     Rake::Task["occupation_standards:reset_sample_ai_conversions"].reenable
     Rake::Task["occupation_standards:sample_set_report"].reenable
     Rake::Task["occupation_standards:sample_set_score_report"].reenable
+    Rake::Task["occupation_standards:replace_sample_members"].reenable
+    Rake::Task["occupation_standards:select_sample"].reenable
+  end
+
+  describe "occupation_standards:replace_sample_members" do
+    it "passes an explicit plan and defaults to previewing the replacement" do
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "plan.json")
+        plan = {"expected_ids" => ["old"], "final_ids" => ["new"]}
+        File.write(path, JSON.generate(plan))
+        service = instance_double(ReplaceOccupationStandardSampleMembers,
+          call: {dry_run: true, already_applied: false, sample_size: 1, removed: ["old"], added: ["new"]})
+        allow(ReplaceOccupationStandardSampleMembers).to receive(:new).with(plan: plan, source_reviews: "reviews.json", dry_run: true).and_return(service)
+
+        allow(ENV).to receive(:fetch).and_call_original
+        allow(ENV).to receive(:fetch).with("DRY_RUN", true).and_return(true)
+        Rake::Task["occupation_standards:replace_sample_members"].invoke(path, "reviews.json")
+
+        expect(service).to have_received(:call)
+      end
+    end
+  end
+
+  describe "occupation_standards:select_sample" do
+    it "summarizes AI comparisons on the reviewed baselines' source PDFs" do
+      baseline = create(:occupation_standard, :with_data_import, sample_set: true)
+      create(:open_ai_import, import: baseline.data_imports.first.import)
+      selection = OccupationStandardSampleSelector::Result.new(selected_ids: [baseline.id], manual_ids: [], dry_run: true)
+      selector = instance_double(OccupationStandardSampleSelector, call: selection)
+      allow(OccupationStandardSampleSelector).to receive(:new).and_return(selector)
+
+      expect { Rake::Task["occupation_standards:select_sample"].invoke }.to output(/With source PDF AI conversions: 1/).to_stdout
+    end
   end
 
   after do

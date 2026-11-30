@@ -50,7 +50,7 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
       [
         fuzzy_match?(baseline.title, actual.title) ? 1 : 0,
         field_score(baseline.onet_code, actual.onet_code),
-        field_score(baseline.rapids_code, actual.rapids_code),
+        rapids_code_score(baseline.rapids_code, actual.rapids_code),
         source_score(baseline, conversion),
         occupation_score(baseline.occupation, actual.occupation),
         field_score(baseline.ojt_type, actual.ojt_type),
@@ -77,6 +77,14 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
     return 0 unless expected && actual
 
     (expected.id == actual.id || fuzzy_match?(expected.title, actual.title)) ? 1 : 0
+  end
+
+  def rapids_code_score(expected, actual)
+    return 1 if field_score(expected, actual) == 1
+
+    expected_number = /\A(\d+)[a-z]*\z/i.match(expected.to_s.strip)
+    actual_number = /\A(\d+)[a-z]*\z/i.match(actual.to_s.strip)
+    (expected_number && actual_number && expected_number[1].to_i == actual_number[1].to_i) ? 1 : 0
   end
 
   def source_score(baseline, conversion)

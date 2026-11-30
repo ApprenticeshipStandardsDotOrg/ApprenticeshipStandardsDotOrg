@@ -60,6 +60,39 @@ RSpec.describe ConvertPdfImportWithAI do
   end
 
   describe "#call" do
+    it "recovers a source-labelled occupation code instead of a program identifier while retaining the raw response" do
+      pdf = create(:imports_pdf)
+      prompt = create(:open_ai_prompt, prompt: "Extract")
+      create(:registration_agency, :for_national_program, agency_type: :oa)
+      occupation = create(:occupation, rapids_code: "0432")
+      text = "RAPIDS Code: 0432"
+      stub_pdf_text(text)
+      raw = {documentOccupationCount: 1, singleOccupation: true, occupations: [
+        {title: "Plumber", ojtType: "time", rapidsCode: "MA#1071"}
+      ]}.to_json
+      stub_open_ai_response(prompt, text, raw)
+
+      result = described_class.new(import: pdf, open_ai_prompt: prompt).call
+
+      expect(result.occupation_standard.rapids_code).to eq "0432"
+      expect(result.occupation_standard.occupation).to eq occupation
+      expect(result.open_ai_import.response).to eq raw
+      expect(result.open_ai_import.parsed_response["rapidsCodeEvidence"]).to include("originalValue" => "MA#1071")
+    end
+
+    it "does not recover an occupation code from an administrative identifier or another occupation's labels" do
+      converter = described_class.new(import: nil, open_ai_prompt: nil)
+      source = RAPIDSCodeEvidence.new(text: "RAPIDS Code: 0432", single_occupation: false).call
+      response = {"rapidsCode" => "WSATC-2232", "occupationInventory" => [{"rapidsCode" => "WSATC-2232"}]}
+
+      normalized = converter.send(:reconcile_rapids_code, response, source)
+
+      expect(converter.send(:rapids_code, normalized)).to be_nil
+      expect(normalized["extractionWarnings"]).to include(a_string_including("Administrative program identifier rejected"))
+      expect(response["rapidsCode"]).to eq "WSATC-2232"
+      expect(converter.send(:reconcile_rapids_code, {"rapidsCode" => "0845R"}, source)).to eq("rapidsCode" => "0845R")
+    end
+
     it "corrects a single occupation approach from explicit source completion evidence" do
       pdf = create(:imports_pdf)
       prompt = create(:open_ai_prompt, prompt: "Extract")

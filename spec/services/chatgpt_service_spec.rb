@@ -1,6 +1,31 @@
 require "rails_helper"
 
 RSpec.describe ChatGptGenerateText do
+  describe "request timeout" do
+    it "allows ten minutes for the default model rather than the SDK's two-minute cutoff" do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("AI_CONVERSION_REQUEST_TIMEOUT", "600").and_return("600")
+      expect(OpenAI::Client).to receive(:new).with(request_timeout: 600)
+
+      described_class.new("Extract a large document", model: "gpt-4o-mini")
+    end
+
+    it "reads an explicit timeout from the environment" do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("AI_CONVERSION_REQUEST_TIMEOUT", "600").and_return("900")
+      expect(OpenAI::Client).to receive(:new).with(request_timeout: 900)
+
+      described_class.new("Extract a large document")
+    end
+
+    it "rejects invalid timeouts before making a request" do
+      expect(OpenAI::Client).not_to receive(:new)
+
+      expect { described_class.new("Extract", request_timeout: 0) }.to raise_error(ArgumentError, /must be positive/)
+      expect { described_class.new("Extract", request_timeout: "invalid") }.to raise_error(ArgumentError)
+    end
+  end
+
   describe "#call" do
     it "supports a reasoning model with enforced JSON without unsupported temperature settings" do
       client = instance_double(OpenAI::Client)

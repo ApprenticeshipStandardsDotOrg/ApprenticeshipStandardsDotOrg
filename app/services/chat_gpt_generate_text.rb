@@ -3,8 +3,11 @@ require "openai"
 class ChatGptGenerateText
   attr_reader :prompt
 
-  def initialize(prompt, model: ENV.fetch("AI_CONVERSION_MODEL", "gpt-4o-mini"), reasoning_effort: ENV["AI_CONVERSION_REASONING_EFFORT"], json: ENV["AI_CONVERSION_JSON"] == "true")
-    @client = model.start_with?("gpt-5.4") ? OpenAI::Client.new(request_timeout: 600) : OpenAI::Client.new
+  def initialize(prompt, model: ENV.fetch("AI_CONVERSION_MODEL", "gpt-4o-mini"), reasoning_effort: ENV["AI_CONVERSION_REASONING_EFFORT"], json: ENV["AI_CONVERSION_JSON"] == "true", request_timeout: ENV.fetch("AI_CONVERSION_REQUEST_TIMEOUT", "600"))
+    @request_timeout = Integer(request_timeout)
+    raise ArgumentError, "AI_CONVERSION_REQUEST_TIMEOUT must be positive" unless @request_timeout.positive?
+
+    @client = OpenAI::Client.new(request_timeout: @request_timeout)
     @prompt = prompt
     @model = model
     @reasoning_effort = reasoning_effort
@@ -12,7 +15,7 @@ class ChatGptGenerateText
   end
 
   def call
-    Rails.logger.info "Calling OpenAI #{@model} with #{OpenAI.rough_token_count(prompt)} tokens"
+    Rails.logger.info "Calling OpenAI #{@model} with #{OpenAI.rough_token_count(prompt)} tokens (timeout #{@request_timeout}s)"
     parameters = {
       model: @model,
       messages: [{role: "user", content: prompt}]

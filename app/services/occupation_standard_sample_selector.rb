@@ -15,15 +15,18 @@ class OccupationStandardSampleSelector
     sample_size: ENV.fetch("SAMPLE_SIZE", DEFAULT_SAMPLE_SIZE).to_i,
     manual_ids: ENV.fetch("MANUAL_OCCUPATION_STANDARD_IDS", "").split(",").map(&:strip).compact_blank,
     seed: ENV.fetch("SAMPLE_SEED", Time.zone.today.to_s),
-    dry_run: ActiveModel::Type::Boolean.new.cast(ENV.fetch("DRY_RUN", false))
+    dry_run: ActiveModel::Type::Boolean.new.cast(ENV.fetch("DRY_RUN", false)),
+    source_reviews: ENV["SAMPLE_SOURCE_REVIEWS"]
   )
     @sample_size = sample_size
     @manual_ids = manual_ids
     @random = Random.new(Zlib.crc32(seed.to_s))
     @dry_run = dry_run
+    @source_reviews = source_reviews
   end
 
   def call
+    @verified_ids = OccupationStandardSourceReviews.new(@source_reviews).verified_ids
     selected_ids = manual_conversion_ids
     remaining = @sample_size - selected_ids.count
 
@@ -43,6 +46,10 @@ class OccupationStandardSampleSelector
     selected_ids += balanced_sample(eligible_scope, @sample_size - selected_ids.count, selected_ids)
     selected_ids = selected_ids.uniq
 
+    if !@dry_run && selected_ids.length != @sample_size
+      raise OccupationStandardSourceReviews::InvalidManifest, "Only #{selected_ids.length} eligible, source-verified standards for a sample of #{@sample_size}; existing sample was preserved"
+    end
+
     persist(selected_ids) unless @dry_run
 
     Result.new(selected_ids: selected_ids, manual_ids: manual_conversion_ids, dry_run: @dry_run)
@@ -52,6 +59,7 @@ class OccupationStandardSampleSelector
 
   def eligible_scope
     OccupationStandard
+      .where(id: @verified_ids)
       .with_work_processes
       .joins(data_imports: {import: :file_attachment})
       .where(imports: {type: "Imports::Pdf"})
@@ -60,15 +68,6 @@ class OccupationStandardSampleSelector
           SELECT 1
           FROM open_ai_imports
           WHERE open_ai_imports.occupation_standard_id = occupation_standards.id
-        )
-      SQL
-      .where(<<~SQL.squish)
-        NOT EXISTS (
-          SELECT 1
-          FROM open_ai_imports source_open_ai_imports
-          INNER JOIN data_imports source_data_imports
-            ON source_data_imports.import_id = source_open_ai_imports.import_id
-          WHERE source_data_imports.occupation_standard_id = occupation_standards.id
         )
       SQL
       .distinct

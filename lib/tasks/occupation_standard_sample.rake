@@ -1,5 +1,16 @@
 namespace :occupation_standards do
-  desc "Select the occupation standards sample set. Usage: SAMPLE_SIZE=500 SAMPLE_SEED=2026-08-19 bin/rails occupation_standards:select_sample"
+  desc "Replace audited sample members, preserving size/UUIDs. Defaults to dry run. Usage: bin/rails 'occupation_standards:replace_sample_members[tmp/plan.json,tmp/source-reviews.json]'"
+  task :replace_sample_members, [:plan, :reviews] => :environment do |_task, args|
+    result = ReplaceOccupationStandardSampleMembers.new(
+      plan: JSON.parse(File.read(args.fetch(:plan))),
+      source_reviews: args.fetch(:reviews),
+      dry_run: ActiveModel::Type::Boolean.new.cast(ENV.fetch("DRY_RUN", true))
+    ).call
+    puts "Dry run: #{result[:dry_run]}; already applied: #{result[:already_applied]}"
+    puts "Sample size: #{result[:sample_size]}; removals: #{result[:removed].size}; replacements: #{result[:added].size}"
+  end
+
+  desc "Select a source-verified sample set. Usage: SAMPLE_SOURCE_REVIEWS=tmp/source-reviews.json SAMPLE_SIZE=500 bin/rails occupation_standards:select_sample"
   task :select_sample, [:count] => :environment do |_task, args|
     result = OccupationStandardSampleSelector.new(
       sample_size: (args[:count].presence || ENV.fetch("SAMPLE_SIZE", OccupationStandardSampleSelector::DEFAULT_SAMPLE_SIZE)).to_i
@@ -183,7 +194,7 @@ namespace :occupation_standards do
 
   def source_pdf_ai_conversion_count(scope)
     sample_source_pdf_ai_conversions
-      .where(data_imports: {occupation_standard_id: scope.select(:id)})
+      .where(import_id: DataImport.where(occupation_standard_id: scope.select(:id)).select(:import_id))
       .count
   end
 end

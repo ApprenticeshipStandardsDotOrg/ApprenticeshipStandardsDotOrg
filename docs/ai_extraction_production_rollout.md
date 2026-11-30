@@ -1,4 +1,15 @@
+For the reviewed sample cleanup and source-backed field corrections, use
+[the targeted sample rollout](sample_source_production_rollout.md) and
+[reviewed AI repairs](reviewed_ai_repairs.md). Deploying code alone does not
+synchronize data. The general extraction-refresh procedure below should not be
+used as a substitute for those targeted operations.
+
 # AI extraction production rollout checklist
+
+For a reviewed sample-membership correction and **replacement-only** conversions,
+use [the sample source production rollout](sample_source_production_rollout.md).
+The full forced-refresh commands below address a different scope and should not
+be substituted for that targeted operation.
 
 Deploying code does not regenerate existing AI conversions. Existing records are
 reused unless an explicit forced refresh is requested. To apply the conversion
@@ -11,10 +22,17 @@ production data and record-level manifests outside git.
 
 ## 1. Review and deploy the intended change
 
+- [ ] Before merging, download the production **Sample CSV Report** with the
+  filters used for your baseline. Record those filters, the release, and the
+  single-occupation points and possible points.
 - [ ] Review source/tests and run the affected regression group, Ruby style, and
   whitespace checks. These extraction changes introduce no database migration.
-- [ ] Deploy the web, general worker, and AI-worker images from the same release
-  through the repository's normal deployment workflow.
+- [ ] Merge to `main` and follow the GitHub Actions **Deploy** run for the merge
+  SHA. The workflow builds the process images, deploys staging, and then
+  deploys production. Wait for the production job and Heroku release phase to
+  succeed before submitting jobs.
+- [ ] Download the same filtered report after deploy and before any data
+  actions. Compare identical UUIDs to measure the RAPIDS scoring change.
 - [ ] Keep the current production model/prompt for this rollout. The GPT-5.4
   comparisons and instruction/curriculum prompt variants remain experimental;
   full-sample regressions and source-repair integration need review before
@@ -149,12 +167,23 @@ heroku ps --app "$PRODUCTION_APP"
 
 Check Sidekiq's `ai_conversion` queue, active jobs, retries, and failures using the
 existing operational dashboard. Queue-empty alone does not establish completion.
+Keep the preview and enqueue output privately. If the enqueue command is
+interrupted, reconcile its PDF IDs with Sidekiq and stored attempts before
+submitting missing jobs. The full refresh task does not deduplicate across runs.
 Inspect admin conversion errors, unmatched previous occupations, duplicate
 sections, missing OJT types, source changes, memory/database pressure, and provider
 quota/rate errors. Stop additional enqueueing if a systematic regression appears.
 Do not bypass identity safeguards to improve a comparison score.
 
 ## 9. Verify and retain results
+
+Download the same filtered **Sample CSV Report** again. For the single-linked
+score, filter `source_pdf_occupation_scope` to `single`, then divide the sum of
+`total_points` by the sum of `total_possible`. Include zero-point rows. Compare
+this result to the post-deploy, pre-refresh report to measure the conversion
+effect under the same scoring rule. If you separately apply reviewed repairs,
+export again after those repairs. If you separately replace sample members,
+capture a new baseline for that cohort.
 
 ```sh
 heroku run --exit-code --app "$PRODUCTION_APP" 'bundle exec rails "occupation_standards:sample_set_score_report[tmp/sample-after.csv]"'
