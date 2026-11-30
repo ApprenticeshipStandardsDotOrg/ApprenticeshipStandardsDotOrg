@@ -19,6 +19,11 @@ score. The baseline title is blank when no unambiguous baseline is available.
 
 - Title, O*NET code, RAPIDS code, source document, occupation, OJT type, and
   registration agency: one point each when present and matching; otherwise zero.
+- RAPIDS code scoring accepts the same numeric value with optional trailing letters
+  (for example `0845`, `0845R`, and `0845CB`), ignoring case and leading zeros.
+  Exact legacy nonnumeric codes still match. Missing codes, different numbers,
+  and nonletter suffixes do not receive this equivalence credit. Stored codes
+  and occupation pairing are unchanged.
 - Work processes and instructions: zero for missing AI content, one for present
   but differing content, and two for matching content. Both absent earns two
   points as not applicable.

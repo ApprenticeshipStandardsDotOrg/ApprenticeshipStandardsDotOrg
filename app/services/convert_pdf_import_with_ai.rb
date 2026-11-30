@@ -45,6 +45,7 @@ class ConvertPdfImportWithAI
       response["singleOccupation"].to_s != "false" && response["single_occupation"].to_s != "false" &&
       Array(response["occupationInventory"] || response["occupation_inventory"]).size <= 1 && import.linked_occupation_scope != "multiple"
     source_approach = OJTTypeEvidence.new(text: single ? pdf_text : "", single_occupation: single).call
+    source_code = RAPIDSCodeEvidence.new(text: single ? pdf_text : "", single_occupation: single).call
     import.with_lock do
       raise "PDF changed during conversion" unless import.file.blob.id == source_blob_id
 
@@ -58,6 +59,7 @@ class ConvertPdfImportWithAI
       entries.each do |entry|
         occupation_response = separated ? separate_response(response, entry) : entry
         occupation_response = reconcile_ojt_type(occupation_response, source_approach)
+        occupation_response = reconcile_rapids_code(occupation_response, source_code)
         candidate = build_occupation_standard(occupation_response)
         entry_errors = extraction_errors(occupation_response, candidate, separated: separated)
         identity = [MatchAIOccupation.normalize_code(candidate.rapids_code), MatchAIOccupation.normalize_title(candidate.title),
@@ -151,6 +153,24 @@ class ConvertPdfImportWithAI
     )
   end
 
+  def reconcile_rapids_code(response, source_code)
+    extracted = rapids_code(response)
+    administrative = RAPIDSCodeEvidence.administrative?(extracted)
+    recoverable = extracted.blank? && source_code.code.present?
+    return response unless administrative || recoverable
+
+    warning = if source_code.code
+      "RAPIDS occupation code recovered from an explicit source label"
+    else
+      "Administrative program identifier rejected as a RAPIDS occupation code; no unique source occupation code found"
+    end
+    response.merge(
+      "rapidsCode" => source_code.code,
+      "rapidsCodeEvidence" => {"originalValue" => extracted, "evidence" => source_code.evidence},
+      "extractionWarnings" => Array(response["extractionWarnings"]) + [warning]
+    )
+  end
+
   def parse_response(raw_response)
     JSON.parse(raw_response)
   end
@@ -224,8 +244,12 @@ class ConvertPdfImportWithAI
   end
 
   def rapids_code(response)
-    rapids = value(response, "rapidsCode", "rapids_code", "RAPIDS Code") ||
-      value(selected_occupation(response), "rapidsCode", "rapids_code", "RAPIDS Code")
+    rapids = if response.key?("rapidsCodeEvidence")
+      response["rapidsCode"]
+    else
+      value(response, "rapidsCode", "rapids_code", "RAPIDS Code") ||
+        value(selected_occupation(response), "rapidsCode", "rapids_code", "RAPIDS Code")
+    end
     return if rapids.blank?
 
     code = rapids.to_s.strip.upcase.delete(" ")
