@@ -160,7 +160,7 @@ RSpec.describe ConvertPdfImportWithAI do
         existingTitle: "Welder Existing",
         onetCode: "51-4121.00",
         rapidsCode: "2028CB",
-        organization: organization.title,
+        organization: "ACME",
         ojtType: "competency",
         registrationAgencyType: "oa",
         registrationState: "CA",
@@ -174,7 +174,8 @@ RSpec.describe ConvertPdfImportWithAI do
         relatedInstructions: [
           {
             title: "Safety",
-            hours: 20
+            hours: 20,
+            organization: "acme"
           }
         ]
       }.to_json)
@@ -194,9 +195,33 @@ RSpec.describe ConvertPdfImportWithAI do
       expect(occupation_standard.occupation).to eq occupation
       expect(occupation_standard.work_processes.first.competencies.first.title).to eq "Inspect welds"
       expect(occupation_standard.related_instructions.first.title).to eq "Safety"
+      expect(occupation_standard.related_instructions.first.organization).to eq organization
       expect(pdf.reload).to be_archived
       expect(result.open_ai_import.parsed_response["title"]).to eq "Welder"
       expect(result.open_ai_import.extraction_errors).to eq []
+    end
+
+    it "titleizes uppercase names and preserves state registration when the occupation is national" do
+      pdf = create(:imports_pdf)
+      prompt = create(:open_ai_prompt, prompt: "Extract")
+      alabama = create(:registration_agency, agency_type: :saa, for_state_abbreviation: "AL")
+      text = "Standards of Apprenticeship\nRegistration Agency: Alabama Department of Commerce\nAppendix A\n☒ National Occupation     ☐ State Occupation"
+      stub_pdf_text(text)
+      stub_open_ai_response(prompt, text, {
+        occupations: [{
+          title: "PRECISION MEASUREMENT EQUIPMENT CALIBRATOR",
+          organization: "PRECISION TRAINING CENTER",
+          ojtType: "hybrid",
+          registrationAgencyType: "saa",
+          registrationState: "AL"
+        }]
+      }.to_json)
+
+      result = described_class.new(import: pdf, open_ai_prompt: prompt).call
+
+      expect(result.occupation_standard.title).to eq "Precision Measurement Equipment Calibrator"
+      expect(result.occupation_standard.organization.title).to eq "Precision Training Center"
+      expect(result.occupation_standard.registration_agency).to eq alabama
     end
 
     it "stores an extraction error without creating a standard when the PDF contains multiple occupations" do

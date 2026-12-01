@@ -40,11 +40,23 @@ RSpec.describe OccupationStandardSampleSetScoreReport do
     expect(row["total_percentage"]).to eq "100.0"
   end
 
-  it "keeps raw title scoring separate from normalized occupation pairing" do
-    baseline.update!(title: "Industrial Maintenance Mechanic (0308V1) Time-Based")
+  it "awards the title point for a trailing RAPIDS version and approach on either title" do
     convert
 
-    expect(MatchAIOccupation.normalize_title(baseline.title)).to eq MatchAIOccupation.normalize_title(actual.title)
+    ["(0308V1) Time-Based", "(0308CB V2) Competency-Based", "(0308HYV1) Hybrid"].each do |label|
+      baseline.update!(title: "Industrial Maintenance Mechanic #{label}")
+      expect(report_row(baseline)["title"]).to eq "1"
+    end
+
+    baseline.update!(title: "Industrial Maintenance Mechanic")
+    actual.update!(title: "Industrial Maintenance Mechanic (0308V1) Time-Based")
+    expect(report_row(baseline)["title"]).to eq "1"
+  end
+
+  it "preserves meaningful parenthetical title qualifiers" do
+    baseline.update!(title: "Industrial Maintenance Mechanic (Hydraulic Systems) (0308V1) Time-Based")
+    convert
+
     expect(report_row(baseline)["title"]).to eq "0"
     expect(report_row(baseline)["source_document"]).to eq "1"
   end
