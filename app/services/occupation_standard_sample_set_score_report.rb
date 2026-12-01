@@ -2,6 +2,7 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
   HEADERS = %w[id baseline_title registration_agency_name source_pdf_occupation_scope title onet_code rapids_code source_document occupation ojt_type registration_agency work_processes instructions total_points total_possible total_percentage].freeze
   TOTAL_POSSIBLE = 11
   TEXT_MATCH_THRESHOLD = 0.8
+  TITLE_VERSION_LABEL = /\s+\(\d{4}\s*(?:CB|HY)?\s*V\s*\d+\)\s+(?:time[ -]based|competency[ -]based|hybrid)\s*\z/i
 
   def initialize(relation, filters:)
     super
@@ -48,7 +49,7 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
       expected_content = ManualSummary.new(baseline)
       actual_content = AISummary.new(conversion.parsed_response)
       [
-        fuzzy_match?(baseline.title, actual.title) ? 1 : 0,
+        title_score(baseline.title, actual.title),
         field_score(baseline.onet_code, actual.onet_code),
         rapids_code_score(baseline.rapids_code, actual.rapids_code),
         source_score(baseline, conversion),
@@ -71,6 +72,18 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
 
   def field_score(expected, actual)
     (expected.present? && actual.present? && expected.to_s.strip.casecmp?(actual.to_s.strip)) ? 1 : 0
+  end
+
+  def title_score(expected, actual)
+    return 1 if fuzzy_match?(expected, actual)
+
+    expected_words = title_words(expected)
+    actual_words = title_words(actual)
+    (expected_words.any? && expected_words == actual_words) ? 1 : 0
+  end
+
+  def title_words(title)
+    title.to_s.sub(TITLE_VERSION_LABEL, "").downcase.scan(/[a-z0-9]+/)
   end
 
   def occupation_score(expected, actual)

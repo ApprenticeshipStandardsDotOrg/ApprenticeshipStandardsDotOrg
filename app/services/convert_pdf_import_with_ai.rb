@@ -177,8 +177,8 @@ class ConvertPdfImportWithAI
 
   def build_occupation_standard(response)
     OccupationStandard.new(
-      title: title(response),
-      existing_title: existing_title(response),
+      title: normalize_uppercase_title(title(response)),
+      existing_title: normalize_uppercase_title(existing_title(response)),
       onet_code: onet_code(response),
       rapids_code: rapids_code(response),
       ojt_type: ojt_type(response),
@@ -352,8 +352,23 @@ class ConvertPdfImportWithAI
   end
 
   def organization(response)
-    title = value(response, "organization", "organizationName", "Sponsor Name")
-    Organization.find_or_initialize_by(title: title) if title.present?
+    find_organization(value(response, "organization", "organizationName", "Sponsor Name"))
+  end
+
+  def find_organization(title)
+    return if title.blank?
+
+    canonical_title = normalize_uppercase_title(title)
+    matches = Organization.where("LOWER(title) = LOWER(?)", title)
+    matches.find_by(title: canonical_title) ||
+      matches.order(:created_at, :id).first ||
+      Organization.new(title: canonical_title)
+  end
+
+  def normalize_uppercase_title(title)
+    return title unless title.present? && title == title.upcase
+
+    title.downcase.titleize
   end
 
   def occupation(response)
@@ -497,7 +512,6 @@ class ConvertPdfImportWithAI
   end
 
   def related_instruction_organization(response)
-    title = value(response, "organization", "provider", "institution")
-    Organization.find_or_initialize_by(title: title) if title.present?
+    find_organization(value(response, "organization", "provider", "institution"))
   end
 end

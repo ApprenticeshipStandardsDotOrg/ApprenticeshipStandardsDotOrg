@@ -28,6 +28,40 @@ RSpec.describe ApplyReviewedAIRepairs do
     expect(attempt.parsed_response).not_to have_key "reviewedCorrections"
   end
 
+  context "with a reviewed work-process schedule" do
+    let(:kind) { "work_processes" }
+    let(:desired) { {"rows" => [{"title" => "Pumps", "minimum_hours" => 20, "maximum_hours" => 30, "competencies" => ["Inspect seals", "Replace bearings"]}]} }
+
+    it "previews, applies and reapplies a schedule without changing other fields" do
+      old_process = create(:work_process, occupation_standard: ai, title: "Existing work")
+      instruction = create(:related_instruction, occupation_standard: ai, title: "Safety")
+      reviewed = payload.deep_dup
+      raw = attempt.response
+
+      described_class.new(payload: reviewed).call
+      expect(ai.reload.work_processes.ids).to eq [old_process.id]
+      expect(attempt.reload.parsed_response).not_to have_key "workProcesses"
+
+      described_class.new(payload: reviewed, dry_run: false).call
+      process = ai.reload.work_processes.sole
+      expect(process).to have_attributes(title: "Pumps", minimum_hours: 20, maximum_hours: 30)
+      expect(process.competencies.pluck(:title)).to eq ["Inspect seals", "Replace bearings"]
+      expect(ai.related_instructions.ids).to eq [instruction.id]
+      expect(attempt.reload.response).to eq raw
+      expect(attempt.occupation_standard_id).to eq ai.id
+      expect(attempt.parsed_response["workProcesses"]).to eq [
+        {"title" => "Pumps", "minimumHours" => 20, "maximumHours" => 30, "competencies" => [{"title" => "Inspect seals"}, {"title" => "Replace bearings"}]}
+      ]
+      expect(described_class.new(payload: reviewed, dry_run: false).call[:repairs].first[:already_applied]).to be true
+    end
+
+    it "rejects reversed hour ranges" do
+      reviewed = payload.deep_dup
+      reviewed["repairs"].first["desired"]["rows"].first["maximum_hours"] = 19
+      expect { described_class.new(payload: reviewed, dry_run: false).call }.to raise_error(ArgumentError, /Invalid reviewed work-process rows/)
+    end
+  end
+
   it "applies one field, retains identity/raw response, and is idempotent" do
     reviewed = payload.deep_dup
     raw = attempt.response

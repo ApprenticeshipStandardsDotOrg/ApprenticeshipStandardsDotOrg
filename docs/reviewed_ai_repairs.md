@@ -2,7 +2,7 @@
 
 `ApplyReviewedAIRepairs` applies deliberately reviewed fields to an existing,
 valid source-matched AI standard. It preserves its UUID, raw provider response,
-other fields and work processes. It never changes baseline expectations, selects
+and fields outside the reviewed correction. It never changes baseline expectations, selects
 a sample, calls a provider or bypasses failed extraction validation.
 
 Private JSON payloads belong under ignored `tmp/`. Version1 has a `repairs` array.
@@ -22,6 +22,11 @@ Supported kinds:
   This bounded operation requires explicit nonnegative integer hours per row and
   a sum matching the reviewed source total. It does not handle unknown/ranged
   hours. The parsed response and native child records are updated together.
+- `work_processes`: desired ordered `rows` with `title`, optional `description`,
+  optional nonnegative `default_hours`, `minimum_hours` and `maximum_hours`,
+  and an ordered `competencies` array of titles. Use an empty competencies array
+  for flat rows. Omit hours absent from the source. The parsed schedule and native
+  work processes and competencies are replaced together.
 
 All repairs are atomic. Preview defaults to rollback, including when called in
 another transaction. An already-matching desired state is a no-op. Otherwise a

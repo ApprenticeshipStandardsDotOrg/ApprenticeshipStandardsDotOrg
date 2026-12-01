@@ -5,7 +5,8 @@ require "digest"
 # calls, baseline changes or identity replacement occur here.
 class ApplyReviewedAIRepairs
   FIELDS = %w[title description code hours].freeze
-  KINDS = %w[registration_agency related_instructions].freeze
+  PROCESS_FIELDS = %w[title description default_hours minimum_hours maximum_hours].freeze
+  KINDS = %w[registration_agency related_instructions work_processes].freeze
 
   def initialize(payload:, dry_run: true)
     @payload = payload
@@ -37,6 +38,10 @@ class ApplyReviewedAIRepairs
     elsif kind == "related_instructions"
       {"rows" => standard.related_instructions.order(:sort_order, :id).map { |row| row.attributes.slice(*FIELDS) },
        "parsed" => attempt.parsed_response["relatedInstructions"]}
+    elsif kind == "work_processes"
+      {"rows" => standard.work_processes.order(:sort_order, :id).map do |row|
+        PROCESS_FIELDS.index_with { |field| row.public_send(field) }.merge("competencies" => row.competencies.order(:sort_order, :id).pluck(:title))
+      end, "parsed" => attempt.parsed_response["workProcesses"]}
     else
       raise ArgumentError, "Unsupported repair kind"
     end
@@ -85,11 +90,21 @@ class ApplyReviewedAIRepairs
       raise ArgumentError, "Requested agency conflicts with state mapping" unless agency&.agency_type == desired.fetch("agency_type")
       standard.update!(registration_agency: agency)
       parsed.merge!(desired_state.fetch("parsed"))
-    else
+    elsif kind == "related_instructions"
       standard.related_instructions.destroy_all
       desired_state.fetch("rows").each_with_index { |row, index| standard.related_instructions.create!(**row.symbolize_keys, sort_order: index + 1) }
       parsed["relatedInstructions"] = desired_state.fetch("rows")
       parsed["reviewedInstructionRequirements"] = Array(desired["requirements"])
+      standard.touch
+    else
+      standard.work_processes.destroy_all
+      desired_state.fetch("rows").each_with_index do |row, index|
+        process = standard.work_processes.create!(**row.slice(*PROCESS_FIELDS).symbolize_keys, sort_order: index + 1)
+        row.fetch("competencies").each_with_index do |title, position|
+          process.competencies.create!(title: title, sort_order: position + 1)
+        end
+      end
+      parsed["workProcesses"] = desired_state.fetch("parsed")
       standard.touch
     end
     parsed["reviewedCorrections"] = Array(parsed["reviewedCorrections"]) + [{"kind" => kind, "sourceChecksum" => repair["blob_checksum"],
@@ -107,6 +122,8 @@ class ApplyReviewedAIRepairs
       raise ArgumentError, "Invalid requested registration context" unless state.match?(/\A[A-Z]{2}\z/) && %w[oa saa].include?(agency)
 
       {"agency_type" => agency, "state" => state, "parsed" => {"registrationAgencyType" => agency, "registrationState" => state, "state" => state}}
+    elsif kind == "work_processes"
+      reviewed_work_process_state(desired.fetch("rows"))
     else
       rows = desired.fetch("rows")
       unless rows.is_a?(Array) && rows.any? && rows.all? { |row| (row.keys - FIELDS).empty? && row["title"].present? && row["hours"].is_a?(Integer) && row["hours"] >= 0 }
@@ -117,5 +134,29 @@ class ApplyReviewedAIRepairs
 
       {"rows" => rows, "parsed" => rows}
     end
+  end
+
+  def reviewed_work_process_state(rows)
+    unless rows.is_a?(Array) && rows.any? && rows.all? { |row| valid_reviewed_process?(row) }
+      raise ArgumentError, "Invalid reviewed work-process rows"
+    end
+
+    rows = rows.map { |row| PROCESS_FIELDS.index_with { |field| row[field] }.merge("competencies" => row.fetch("competencies")) }
+    parsed = rows.map do |row|
+      row.slice(*PROCESS_FIELDS).compact.transform_keys { |key| key.camelize(:lower) }
+        .merge("competencies" => row.fetch("competencies").map { |title| {"title" => title} })
+    end
+    {"rows" => rows, "parsed" => parsed}
+  end
+
+  def valid_reviewed_process?(row)
+    return false unless row.is_a?(Hash) && (row.keys - PROCESS_FIELDS - ["competencies"]).empty?
+    return false unless row["title"].is_a?(String) && row["title"].present?
+    return false unless row["description"].nil? || row["description"].is_a?(String)
+    return false unless row["competencies"].is_a?(Array) && row["competencies"].all? { |title| title.is_a?(String) && title.present? }
+
+    hours = row.values_at("default_hours", "minimum_hours", "maximum_hours")
+    hours.compact.all? { |hour| hour.is_a?(Integer) && hour >= 0 } &&
+      (hours[1].nil? || hours[2].nil? || hours[1] <= hours[2])
   end
 end
