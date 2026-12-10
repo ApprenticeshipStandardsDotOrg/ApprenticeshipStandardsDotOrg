@@ -1,5 +1,14 @@
 class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
-  HEADERS = %w[id baseline_title registration_agency_name source_pdf_occupation_scope title onet_code rapids_code source_document occupation ojt_type registration_agency work_processes instructions total_points total_possible total_percentage].freeze
+  HEADERS = %w[
+    id baseline_title ai_title registration_agency_name source_pdf_occupation_scope
+    baseline_onet_code ai_onet_code
+    baseline_rapids_code ai_rapids_code
+    baseline_competency_count ai_competency_count
+    baseline_work_process_count ai_work_process_count
+    baseline_work_process_hours ai_work_process_hours
+    title onet_code rapids_code source_document occupation ojt_type registration_agency work_processes instructions
+    total_points total_possible total_percentage
+  ].freeze
   TOTAL_POSSIBLE = 11
   TEXT_MATCH_THRESHOLD = 0.8
   TITLE_VERSION_LABEL = /\s+\(\d{4}\s*(?:CB|HY)?\s*V\s*\d+\)\s+(?:time[ -]based|competency[ -]based|hybrid)\s*\z/i
@@ -20,18 +29,36 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
   end
 
   def to_csv
-    CSV.generate do |csv|
-      csv << HEADERS
-      scope.find_each do |standard|
-        csv << score_row(standard)
+    each_csv_line.to_a.join
+  end
+
+  def each_csv_line
+    return enum_for(__method__) unless block_given?
+
+    yield CSV.generate_line(HEADERS)
+    # Keep large comparison payloads from accumulating in the request query cache.
+    OccupationStandard.uncached do
+      scope.find_in_batches(batch_size: 50) do |standards|
+        comparisons = standards.map { |standard| open_ai_import_for(standard) }
+        ai_totals = work_process_totals(comparisons.compact.map(&:occupation_standard_id).compact.uniq)
+        standards.zip(comparisons).each do |standard, conversion|
+          yield CSV.generate_line(score_row(standard, conversion, ai_totals))
+        end
       end
     end
   end
 
   private
 
-  def score_row(standard)
-    conversion = open_ai_import_for(standard)
+  def work_process_totals(standard_ids)
+    WorkProcess.where(occupation_standard_id: standard_ids)
+      .group(:occupation_standard_id)
+      .pluck(:occupation_standard_id, Arel.sql("SUM(competencies_count)"), Arel.sql("COUNT(*)"),
+        Arel.sql("SUM(COALESCE(maximum_hours, minimum_hours, default_hours, 0))"))
+      .to_h { |id, competencies, count, hours| [id, [competencies, count, hours]] }
+  end
+
+  def score_row(standard, conversion, ai_totals)
     actual = conversion&.occupation_standard
     baseline = if standard.source_ai_conversion?
       candidates = conversion&.import&.data_imports&.filter_map(&:occupation_standard)&.reject(&:source_ai_conversion?)&.uniq || []
@@ -45,8 +72,10 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
       standard
     end
 
+    expected_content = ManualSummary.new(baseline) if baseline
+    ai_competency_count, ai_work_process_count, ai_work_process_hours = ai_totals.fetch(actual.id, [0, 0, 0]) if actual
+
     scores = if baseline && actual
-      expected_content = ManualSummary.new(baseline)
       actual_content = AISummary.new(conversion.parsed_response)
       [
         title_score(baseline.title, actual.title),
@@ -66,7 +95,12 @@ class OccupationStandardSampleSetScoreReport < OccupationStandardSampleSetReport
 
     total = scores.sum
     url = Rails.application.routes.url_helpers.admin_occupation_standard_url(standard, host: "admin.apprenticeshipstandards.org", protocol: "https")
-    [url, baseline&.title, standard.registration_agency.to_s, standard.source_pdf_occupation_scope,
+    [url, baseline&.title, actual&.title, standard.registration_agency.to_s, standard.source_pdf_occupation_scope,
+      baseline&.onet_code, actual&.onet_code,
+      baseline&.rapids_code, actual&.rapids_code,
+      expected_content&.skill_count, ai_competency_count,
+      expected_content&.work_process_count, ai_work_process_count,
+      expected_content&.ojt_hours, ai_work_process_hours,
       *scores, total, TOTAL_POSSIBLE, (total.fdiv(TOTAL_POSSIBLE) * 100).round(2)]
   end
 

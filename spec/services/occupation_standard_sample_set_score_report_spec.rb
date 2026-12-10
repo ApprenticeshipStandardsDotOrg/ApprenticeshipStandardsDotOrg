@@ -32,12 +32,30 @@ RSpec.describe OccupationStandardSampleSetScoreReport do
     expect(row["registration_agency_name"]).to eq baseline.registration_agency.to_s
     expect(row["source_pdf_occupation_scope"]).to eq "single"
     expect(row["baseline_title"]).to eq baseline.title
-    expect(row.headers).not_to include("ai_id", "ai_title")
+    expect(row.headers.take(3)).to eq %w[id baseline_title ai_title]
+    expect(row["ai_title"]).to eq actual.title
+    expect(row.headers).not_to include("ai_id")
     expect(row["title"]).to eq "1"
     expect(row["work_processes"]).to eq "2"
     expect(row["instructions"]).to eq "2"
     expect(row["total_points"]).to eq "11"
     expect(row["total_percentage"]).to eq "100.0"
+  end
+
+  it "exports adjacent pairs of saved baseline and AI values" do
+    create(:work_process, :with_competencies, occupation_standard: baseline, default_hours: 10)
+    create(:work_process, occupation_standard: baseline, default_hours: 20)
+    create(:work_process, occupation_standard: actual, minimum_hours: 30, maximum_hours: 40)
+    actual.update!(onet_code: "49-9043.00", rapids_code: "0308R")
+
+    expect(report_row(baseline).values_at("ai_work_process_count", "ai_work_process_hours")).to eq [nil, nil]
+    convert
+
+    row = report_row(baseline)
+    fields = %w[onet_code rapids_code competency_count work_process_count work_process_hours]
+    headers = fields.flat_map { |field| ["baseline_#{field}", "ai_#{field}"] }
+    expect(row.headers.drop_while { |header| header != headers.first }.take(headers.length)).to eq headers
+    expect(row.values_at(*headers)).to eq %w[49-9041.00 49-9043.00 0308 0308R 1 0 2 1 30 40]
   end
 
   it "awards the title point for a trailing RAPIDS version and approach on either title" do

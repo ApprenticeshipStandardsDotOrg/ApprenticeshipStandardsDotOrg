@@ -45,14 +45,17 @@ module Admin
 
       search_term = sample_set_report_search_term
       resources = filter_resources(OccupationStandard.all, search_term: search_term)
-      report_class = ActiveModel::Type::Boolean.new.cast(params[:full]) ? OccupationStandardSampleSetReport : OccupationStandardSampleSetScoreReport
-      report = report_class.new(resources, filters: search_term)
+      filename = "occupation-standards-sample-set-report-#{Time.zone.today}.csv"
 
-      send_data(
-        report.to_csv,
-        filename: "occupation-standards-sample-set-report-#{Time.zone.today}.csv",
-        type: "text/csv"
-      )
+      if ActiveModel::Type::Boolean.new.cast(params[:full])
+        report = OccupationStandardSampleSetReport.new(resources, filters: search_term)
+        send_data(report.to_csv, filename: filename, type: "text/csv")
+      else
+        report = OccupationStandardSampleSetScoreReport.new(resources, filters: search_term)
+        self.content_type = "text/csv"
+        response.headers["Content-Disposition"] = ActionDispatch::Http::ContentDisposition.format(disposition: "attachment", filename: filename)
+        self.response_body = report.each_csv_line
+      end
     end
 
     def scoped_resource
