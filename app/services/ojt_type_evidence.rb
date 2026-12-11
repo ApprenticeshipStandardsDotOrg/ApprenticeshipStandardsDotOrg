@@ -7,6 +7,21 @@ class OJTTypeEvidence
   EXPLICIT_STATEMENT = /This is a (#{LABEL}) apprenticeship standard\./i
   EXPLICIT_LABEL = /(?:type of (?:training|apprenticeship|occupation)|apprenticeship (?:type|approach))\s*:\s*(#{LABEL})/i
 
+  CODE_SUFFIX_TYPES = {"CB" => "competency", "HY" => "hybrid"}.freeze
+
+  # Weaker than a stated approach. Callers use it only to replace a "time"
+  # answer when the document states no approach. The code must be printed.
+  def self.from_code_suffix(code:, text:)
+    digits, suffix = code.to_s.match(/\A0*(\d+)(CB|HY)\z/)&.captures
+    quote = text.to_s[/\b0*#{digits}[ -]?#{suffix}(?=\b|V\d)/i] if suffix
+    return Result.new(ojt_type: nil, evidence: [], reason: "No printed CB or HY code suffix found") unless quote
+
+    page = text[0, text.index(quote)].count("\f") + 1
+    type = CODE_SUFFIX_TYPES.fetch(suffix)
+    Result.new(ojt_type: type, evidence: [{ojt_type: type, page: page, kind: "code_suffix", quote: quote}],
+      reason: "Printed RAPIDS code suffix identifies the approach")
+  end
+
   def initialize(text:, single_occupation:)
     @text = text
     @single_occupation = single_occupation

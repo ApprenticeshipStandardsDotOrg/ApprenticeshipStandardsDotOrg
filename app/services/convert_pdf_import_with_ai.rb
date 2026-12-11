@@ -58,8 +58,8 @@ class ConvertPdfImportWithAI
       identities = []
       entries.each do |entry|
         occupation_response = separated ? separate_response(response, entry) : entry
-        occupation_response = reconcile_ojt_type(occupation_response, source_approach)
         occupation_response = reconcile_rapids_code(occupation_response, source_code)
+        occupation_response = reconcile_ojt_type(occupation_response, source_approach)
         candidate = build_occupation_standard(occupation_response)
         entry_errors = extraction_errors(occupation_response, candidate, separated: separated)
         identity = [MatchAIOccupation.normalize_code(candidate.rapids_code), MatchAIOccupation.normalize_title(candidate.title),
@@ -144,6 +144,9 @@ class ConvertPdfImportWithAI
   end
 
   def reconcile_ojt_type(response, source_approach)
+    if source_approach.evidence.empty? && ojt_type(response) == :time
+      source_approach = OJTTypeEvidence.from_code_suffix(code: rapids_code(response), text: pdf_text)
+    end
     return response unless source_approach.ojt_type && source_approach.ojt_type != ojt_type(response).to_s
 
     response.merge(
@@ -372,16 +375,8 @@ class ConvertPdfImportWithAI
   end
 
   def occupation(response)
-    code = rapids_code(response)
-    exact = Occupation.find_by(rapids_code: code) if code.present?
-    return exact if exact
-
-    # Printed approach/specialty suffixes may be absent from the reference
-    # catalog. Keep the source code intact and resolve only a unique base code.
-    if code.to_s.match?(/\A\d+[A-Z]+\z/)
-      candidates = Occupation.where(rapids_code: code[/\A\d+/]).limit(2).to_a
-      return candidates.first if candidates.one?
-    end
+    referenced = MatchReferenceOccupation.call(code: rapids_code(response), titles: [title(response), existing_title(response)].compact)
+    return referenced if referenced
 
     source_onet_code = onet_code(response).to_s
     return if source_onet_code.blank?
