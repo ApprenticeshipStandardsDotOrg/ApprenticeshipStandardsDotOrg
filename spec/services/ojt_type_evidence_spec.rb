@@ -55,6 +55,16 @@ RSpec.describe OJTTypeEvidence do
     expect(audit("RAPIDS 2031CB\n2,000 hours\nCompetencies: Inspect equipment").ojt_type).to be_nil
   end
 
+  it "reads a printed code suffix only when asked for that weaker evidence" do
+    result = described_class.from_code_suffix(code: "0837HY", text: "Cover\fRAPIDS CODE: 0837 HY")
+
+    expect(result.ojt_type).to eq "hybrid"
+    expect(result.evidence).to eq [{ojt_type: "hybrid", page: 2, kind: "code_suffix", quote: "0837 HY"}]
+    expect(described_class.from_code_suffix(code: "0837HY", text: "RAPIDS CODE: 0837").ojt_type).to be_nil
+    expect(described_class.from_code_suffix(code: "0837R", text: "0837R").ojt_type).to be_nil
+    expect(described_class.from_code_suffix(code: nil, text: "0837HY").ojt_type).to be_nil
+  end
+
   it "does not classify mastery plus required OJL time as competency-based" do
     text = "The term of the occupation is based on the apprentice's demonstration of competencies and requires at least 2,000 hours of OJL."
 

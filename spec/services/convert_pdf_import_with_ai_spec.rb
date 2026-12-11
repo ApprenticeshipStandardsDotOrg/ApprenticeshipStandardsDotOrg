@@ -21,10 +21,18 @@ RSpec.describe ConvertPdfImportWithAI do
       expect(converter.send(:occupation, {"rapidsCode" => "0845R"})).to eq expected
     end
 
-    it "does not choose between duplicate base-code references" do
-      create_list(:occupation, 2, rapids_code: "0845")
+    it "does not choose between different occupations sharing a base code" do
+      create(:occupation, rapids_code: "0845", title: "Machinist")
+      create(:occupation, rapids_code: "0845", title: "Baker")
 
-      expect(converter.send(:occupation, {"rapidsCode" => "0845R"})).to be_nil
+      expect(converter.send(:occupation, {"rapidsCode" => "0845R", "title" => "Welder"})).to be_nil
+    end
+
+    it "uses the extracted title to choose between occupations sharing a base code" do
+      create(:occupation, rapids_code: "0845", title: "Baker")
+      expected = create(:occupation, rapids_code: "0845", title: "Machinist")
+
+      expect(converter.send(:occupation, {"rapidsCode" => "0845R", "title" => "CNC Machinist", "existingTitle" => "Machinist"})).to eq expected
     end
 
     it "does not select a reference with a blank code when the extracted code is absent" do
@@ -112,6 +120,37 @@ RSpec.describe ConvertPdfImportWithAI do
       expect(result.open_ai_import.parsed_response["ojtTypeEvidence"].first).to include("page" => 1)
       expect(result.open_ai_import.parsed_response["extractionWarnings"]).to include("Checkbox graphics missing", a_string_including("OJT approach corrected"))
       expect(PdfTextExtractor).to have_received(:new).once
+    end
+
+    it "replaces an unsupported time approach when the printed code suffix identifies another approach" do
+      pdf = create(:imports_pdf)
+      prompt = create(:open_ai_prompt, prompt: "Extract")
+      create(:registration_agency, :for_national_program, agency_type: :oa)
+      text = "RAPIDS CODE: 2031CB"
+      stub_pdf_text(text)
+      raw = {documentOccupationCount: 1, singleOccupation: true, occupations: [
+        {title: "Technician", ojtType: "time", rapidsCode: "2031CB"}
+      ]}.to_json
+      stub_open_ai_response(prompt, text, raw)
+
+      result = described_class.new(import: pdf, open_ai_prompt: prompt).call
+
+      expect(result.occupation_standard.ojt_type).to eq "competency"
+      expect(result.open_ai_import.response).to eq raw
+      expect(result.open_ai_import.parsed_response["ojtTypeEvidence"].first).to include("kind" => "code_suffix", "quote" => "2031CB")
+    end
+
+    it "keeps a stated time approach despite a code suffix" do
+      pdf = create(:imports_pdf)
+      prompt = create(:open_ai_prompt, prompt: "Extract")
+      create(:registration_agency, :for_national_program, agency_type: :oa)
+      text = "RAPIDS CODE: 2031CB\nThis is a time-based apprenticeship standard."
+      stub_pdf_text(text)
+      stub_open_ai_response(prompt, text, {documentOccupationCount: 1, singleOccupation: true, occupations: [
+        {title: "Technician", ojtType: "time", rapidsCode: "2031CB"}
+      ]}.to_json)
+
+      expect(described_class.new(import: pdf, open_ai_prompt: prompt).call.occupation_standard.ojt_type).to eq "time"
     end
 
     it "does not apply one occupation's checked approach to a sibling" do

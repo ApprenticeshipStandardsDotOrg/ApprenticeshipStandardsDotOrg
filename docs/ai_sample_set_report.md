@@ -75,7 +75,10 @@ column. Agreement with the baseline alone does not establish PDF accuracy.
 `OJTTypeEvidence` recognizes checked choices, explicit apprenticeship approach
 statements and a narrow, explicit competency-mastery completion requirement.
 Checkbox graphics can disappear from both text extractors; a rendered-page
-review may still be needed. Approximate years and required related-instruction
+review may still be needed. The audit report never uses code suffixes. During
+conversion only, a printed RAPIDS code ending CB (competency) or HY (hybrid)
+replaces a model answer of "time" when the document states no approach. The
+normalized response records the suffix as `code_suffix` evidence. Approximate years and required related-instruction
 hours do not by themselves make an occupation time-based or hybrid.
 
 During conversion, decisive evidence can correct the parsed OJT approach for an

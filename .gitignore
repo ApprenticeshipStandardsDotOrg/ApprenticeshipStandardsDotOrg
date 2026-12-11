@@ -41,6 +41,7 @@
 .envrc
 latest.dump
 codex_resume.sh
+ai_resume.sh
 
 # Ignore spec file to track failures for --only-failures flag
 spec/examples.txt

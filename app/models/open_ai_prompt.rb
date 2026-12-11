@@ -4,7 +4,7 @@ class OpenAIPrompt < ApplicationRecord
     Extract registered apprenticeship occupation standard data from the following PDF text.
     Return only valid JSON. Do not include markdown, prose, code fences, or comments.
 
-    Preserve the document's structure. Do not summarize or collapse tables, numbered lists, bullets, skills, tasks, or courses into paragraph descriptions.
+    Preserve the document's structure. Do not summarize, shorten, or collapse tables, numbered lists, bullets, skills, tasks, courses, or course topics. Copy their full source wording, including wrapped lines and nested items.
     If a section exists but labels are imperfect because of PDF text extraction, extract the best-supported values and add a short extractionWarnings entry.
     For Office of Apprenticeship state standards, Appendix A is the primary source of truth for the occupation, work process schedule, OJT approach, work process hours, competencies, and related instruction outline. Prefer Appendix A over boilerplate program language elsewhere in the document.
     First identify every distinct occupation standard or occupation-specific appendix in the document, for OA and SAA documents alike. Repeated references, alternate titles, boilerplate examples, and continuation pages do not create additional occupations.
@@ -44,17 +44,22 @@ class OpenAIPrompt < ApplicationRecord
     maximumHours: Maximum hours when a range, maximum column, or single required hour value is present. Remove commas. If not found, return null.
     competencies: An array of competency objects. Look for skills, tasks, duties, steps, performance objectives, apprentice will be able to items, or bullet lines under a work process. Each competency represents one line item and has:
     title: The competency, skill, task, duty, or performance objective text.
+    Copy every listed item under a work process, including items on continuation pages and nested bullets. Do not stop after a few representative items.
+    Some schedules have no hours per row and use a two-column table with On-the-Job Learning (OJL) on one side and Related Instruction (RI, RTI) on the other. Text extraction interleaves the two columns on the same lines. Separate them by column position. Each section heading is a work process, the OJL column supplies its competencies, and the RI column supplies the description of the matching related instruction course. Never return the schedule's own heading, such as "Work Process Schedule", as a single work process in place of its sections.
     Do not put competency names only in the work process description. They must appear as individual competencies.
     Only create nested competencies when the source actually lists separate skills/tasks beneath a process or group. A flat competency table has one workProcesses item per row with competencies: []. Never copy a row's title into both the work process title and a duplicate child competency, and never invent a nested hierarchy.
     Do not put related instruction course titles in competencies.
 
-    relatedInstructions: An array of related instruction objects. Related instructions are not competencies or work processes. Look for sections or tables named Related Instruction, Related Technical Instruction, RTI, RSI, Classroom Instruction, Appendix B, Courses, or similar.
+    relatedInstructions: An array of related instruction objects. Related instructions are not competencies or work processes. Return one item for every individual course, module, subject, or class that the document prints, in order. Entries under a year, semester, level, or curriculum heading are separate items. Look for sections or tables named Related Instruction, Related Technical Instruction, RTI, RSI, Classroom Instruction, Appendix B, Courses, or similar.
     Each related instruction object has:
     title: Title of the course or related instruction.
-    description: Description. If not found, return null.
+    description: All text the document prints beneath this course's title, such as its topics, objectives, units, bullets, or explanatory prose. Copy it in full source wording with one line per topic, including nested items. Course outlines often appear on later pages than the table of course titles and hours. Match those outlines to their courses by title. Return null only when nothing is printed beneath the course. Never place the titles of other courses here.
     code: Course or instruction code. If not found, return null.
     hours: Hours dedicated to the related instruction. Remove commas. If not found, return null.
     organization: Organization in charge of the related instruction. If not found, return null.
+
+    Administrative text about attendance, delivery method, reimbursement, recordkeeping, or a general annual hours requirement is not a course or a topic.
+    Before returning JSON, check the related instruction and work process sections once more for courses, topics, and tasks that were skipped. If a section cannot be fully read, say so in extractionWarnings.
 
     extractionWarnings: An array of strings describing fields that could not be confidently extracted or context used for inferred values such as registrationState.
 
